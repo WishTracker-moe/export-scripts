@@ -11,7 +11,7 @@ keeps it in your browser.
 | Wuthering Waves     | [`wuwa-convene-export.ps1`](wuwa-convene-export.ps1)                 | The convene history link the game writes to its logs                 |
 | Honkai: Star Rail   | [`hsr-warp-export.ps1`](hsr-warp-export.ps1)                         | The warp records link the game caches while Warp > Records is open   |
 | Zenless Zone Zero   | [`zzz-signal-export.ps1`](zzz-signal-export.ps1)                     | The search history link the game caches while Search History is open |
-| Arknights: Endfield | [`endfield-headhunting-export.ps1`](endfield-headhunting-export.ps1) | A records token from SKPORT's record book, after you sign in there   |
+| Arknights: Endfield | [`endfield-headhunting-export.ps1`](endfield-headhunting-export.ps1) | A records token from SKPORT, after you sign in there                 |
 
 Each script talks only to the game publisher's history service, saves nothing
 unless you pass `-OutFile`, and leaves access keys and tokens out of the

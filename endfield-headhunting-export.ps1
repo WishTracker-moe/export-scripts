@@ -1,11 +1,11 @@
 # WishTracker - Arknights: Endfield headhunting history export
 # https://wishtracker.moe
 #
-# Endfield doesn't log its records link anymore, so this script opens the
-# SKPORT record book in a separate private browser window (Edge, Chrome, Brave
+# Endfield doesn't log its records link anymore, so this script opens SKPORT's
+# daily check-in page in a separate private browser window (Edge, Chrome, Brave
 # or Vivaldi) with a throwaway profile. You sign in on SKPORT's own page; the
-# script never sees your password. Once you're in, it takes the records token
-# the page received, closes the window and deletes the profile.
+# script never sees your password. Once you're in, it asks the page for the
+# records token, closes the window and deletes the profile.
 #
 # With that token it reads your headhunting and Arsenal Exchange records (the
 # last 90 days) from Gryphline's record service, the same one the in-game page
@@ -58,8 +58,14 @@ trap {
   exit 1
 }
 
-# Sign-in window
-$recordBook = 'https://act.skport.com/endfield/recordBook'
+# Sign-in window. The daily check-in tool asks for sign-in right away. If a
+# page stops loading SKPORT's account SDK, the window moves on to the next one;
+# the record book was the original page (its event has ended).
+$signInPages = @(
+  'https://game.skport.com/endfield/sign-in'
+  'https://act.skport.com/endfield/recordBook'
+)
+$skportPage = '^https://([a-z0-9-]+\.)?skport\.com/'
 
 function Find-Browser {
   if ($Browser) {
@@ -115,20 +121,34 @@ function Send-DevTools([string]$Url, [string]$Method, [hashtable]$Params) {
   }
 }
 
-# Runs inside the record book and returns "<token>:<role>" for the selected
-# account (or any account). The page stores them as "<token>:<more>:" and
-# "<role>::".
+# Runs inside a SKPORT page and returns "<token>:<role>" for the selected
+# account (or any account), or "!" once the page has loaded without SKPORT's
+# account SDK. The SDK stores them as "<token>:<more>:" and "<role>::". The
+# record book used to request the token after sign-in; since its event ended
+# it no longer does, so once SKPORT's sign-in cookie is set we ask the page's
+# account SDK for it, as the record book did before (2026-12-04).
 $readToken = @"
-(() => {
-  if (location.origin !== 'https://act.skport.com') return '';
+(async () => {
+  if (!/^https:\/\/([a-z0-9-]+\.)?skport\.com$/.test(location.origin)) return '';
+  const valid = (role) => (/^\d{6,20}$/.test(role) ? role : '');
   const prefix = 'APP_ROLE_U8_TOKEN:';
   const first = (key) => (localStorage.getItem(key) || '').split(':')[0];
   const account = first('APP_CURRENT_ROLE:endfield');
   const own = account && sessionStorage.getItem(prefix + account);
   const any = Object.entries(sessionStorage).find(([key]) => key.startsWith(prefix));
   const token = (own || (any && any[1]) || '').split(':')[0];
-  const role = own ? first('APP_CURRENT_ROLE_GAME_ROLE:endfield') : '';
-  return token + ':' + (/^\d{6,20}$/.test(role) ? role : '');
+  if (token) return token + ':' + valid(own ? first('APP_CURRENT_ROLE_GAME_ROLE:endfield') : '');
+  const sdk = window.GL_WEB_SDK;
+  if (!sdk || !sdk.Role) return document.readyState === 'complete' ? '!' : '';
+  const signedIn = localStorage.getItem('SK_OAUTH_CRED_KEY') || /(^|; )SK_OAUTH_CRED_KEY=/.test(document.cookie);
+  if (!signedIn) return '';
+  try {
+    const active = await sdk.Role.API.getActiveRoleV2('ef');
+    const role = (active && active.serverRole && active.serverRole.roleId) || '';
+    return ((active && active.token) || '').split(':')[0] + ':' + valid(String(role));
+  } catch (e) {
+    return '';
+  }
 })()
 "@
 
@@ -141,11 +161,12 @@ function Get-RecordsToken([string]$Path) {
   try {
     # Port 0: the browser picks a free local port. Muted, because the record
     # book plays music.
+    $page = 0
     $private = if ($Path -match 'msedge') { '--inprivate' } else { '--incognito' }
     $process = Start-Process -FilePath $Path -PassThru -ArgumentList @(
       "--user-data-dir=`"$profileDir`"", '--remote-debugging-port=0', $private,
       '--no-first-run', '--no-default-browser-check', '--disable-sync',
-      '--disable-extensions', '--disable-background-mode', '--mute-audio', '--window-size=1100,900', $recordBook
+      '--disable-extensions', '--disable-background-mode', '--mute-audio', '--window-size=1100,900', $signInPages[0]
     )
     $portFile = Join-Path $profileDir 'DevToolsActivePort'
     $started = Get-Date
@@ -157,18 +178,37 @@ function Get-RecordsToken([string]$Path) {
     if (-not $port) { return @{ problem = 'The browser did not open its sign-in window. Try another one with -Browser <path>.' } }
 
     $tokenSeen = $null
+    $noSdkSince = $null
     while (((Get-Date) - $started).TotalMinutes -lt 10) {
       Start-Sleep -Seconds 1
       if ($process.HasExited) { return @{ problem = 'The sign-in window was closed before you were signed in.' } }
       try { $targets = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/list" -UseBasicParsing -TimeoutSec 5 } catch { continue }
+      $noSdk = $null
+      $sdkSeen = $false
       foreach ($target in $targets) {
-        if ($target.type -ne 'page' -or "$($target.url)" -notlike 'https://act.skport.com/*') { continue }
-        try { $answer = Send-DevTools $target.webSocketDebuggerUrl 'Runtime.evaluate' @{ expression = $readToken; returnByValue = $true } } catch { continue }
-        $value, $role = "$($answer.result.result.value)" -split ':'
+        if ($target.type -ne 'page' -or "$($target.url)" -notmatch $skportPage) { continue }
+        try { $answer = Send-DevTools $target.webSocketDebuggerUrl 'Runtime.evaluate' @{ expression = $readToken; returnByValue = $true; awaitPromise = $true } } catch { continue }
+        $result = "$($answer.result.result.value)"
+        if ($result -eq '!') { $noSdk = $target; continue }
+        $sdkSeen = $true
+        $value, $role = $result -split ':'
         if ("$value".Length -lt 40) { continue }
         # The role can show up a bit later; the records work without it.
         if (-not $tokenSeen) { $tokenSeen = Get-Date }
         if ($role -or ((Get-Date) - $tokenSeen).TotalSeconds -ge 6) { return @{ token = $value; role = "$role" } }
+      }
+      # A SKPORT page without the account SDK for 15 seconds: open the next
+      # sign-in page in that tab. Pages elsewhere (a Google or Apple sign-in)
+      # never count.
+      if ($noSdk -and -not $sdkSeen) {
+        if (-not $noSdkSince) { $noSdkSince = Get-Date }
+        if (((Get-Date) - $noSdkSince).TotalSeconds -ge 15 -and $page + 1 -lt $signInPages.Count) {
+          $page++
+          $noSdkSince = $null
+          try { [void](Send-DevTools $noSdk.webSocketDebuggerUrl 'Page.navigate' @{ url = $signInPages[$page] }) } catch {}
+        }
+      } else {
+        $noSdkSince = $null
       }
     }
     return @{ problem = 'Nobody signed in within ten minutes.' }
