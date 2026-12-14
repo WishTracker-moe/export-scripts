@@ -5,18 +5,20 @@ PowerShell scripts that read your gacha history and hand it to
 history goes from the game's own service to your clipboard, and WishTracker
 keeps it in your browser.
 
-| Game                | Script                                                               | What it reads                                                        |
-| ------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Genshin Impact      | [`genshin-wish-export.ps1`](genshin-wish-export.ps1)                 | The wish history link the game caches while Wish > History is open   |
-| Wuthering Waves     | [`wuwa-convene-export.ps1`](wuwa-convene-export.ps1)                 | The convene history link the game writes to its logs                 |
-| Honkai: Star Rail   | [`hsr-warp-export.ps1`](hsr-warp-export.ps1)                         | The warp records link the game caches while Warp > Records is open   |
-| Zenless Zone Zero   | [`zzz-signal-export.ps1`](zzz-signal-export.ps1)                     | The search history link the game caches while Search History is open |
-| Arknights: Endfield | [`endfield-headhunting-export.ps1`](endfield-headhunting-export.ps1) | A records token from SKPORT, after you sign in there                 |
+| Game                | Script                                                                     | What it reads                                                                                    |
+| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Genshin Impact      | [`genshin-wish-export.ps1`](genshin-wish-export.ps1)                       | The wish history link the game caches while Wish > History is open                               |
+| Wuthering Waves     | [`wuwa-convene-export.ps1`](wuwa-convene-export.ps1)                       | The convene history link the game writes to its logs                                             |
+| Honkai: Star Rail   | [`hsr-warp-export.ps1`](hsr-warp-export.ps1)                               | The warp records link the game caches while Warp > Records is open                               |
+| Zenless Zone Zero   | [`zzz-signal-export.ps1`](zzz-signal-export.ps1)                           | The search history link the game caches while Search History is open                             |
+| Arknights: Endfield | [`endfield-headhunting-export.ps1`](endfield-headhunting-export.ps1)       | A records token from SKPORT, after you sign in there                                             |
+| Silver Palace       | [`silverpalace-revelation-export.ps1`](silverpalace-revelation-export.ps1) | The Revelation > Records pages you copy in game, and the time zone, region and UID of their link |
 
-Each script talks only to the game publisher's history service, saves nothing
-unless you pass `-OutFile`, and leaves access keys and tokens out of the
-result. The comments at the top of each script explain the details; read them
-before you run anything.
+Each script talks only to the game publisher's history service (the Silver
+Palace script talks to no server at all), saves nothing unless you pass
+`-OutFile`, and leaves access keys and tokens out of the result. The comments
+at the top of each script explain the details; read them before you run
+anything.
 
 ## Running a script
 
