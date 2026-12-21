@@ -7,7 +7,7 @@
 # time zone, region and UID that link names. It talks to no server and saves
 # nothing, unless you ask for a file.
 #
-#   1. Set the game language to English and open Revelation > Records.
+#   1. Open Revelation > Records in the game, in any game language.
 #   2. Right-click this file > Run with PowerShell.
 #   3. On every page of the records: press Ctrl+A, then Ctrl+C, then go to
 #      the next page. Each banner type has its own records; switch to the
@@ -45,6 +45,41 @@ trap {
 }
 
 Add-Type -AssemblyName System.Windows.Forms
+# The clipboard's "HTML Format" holds UTF-8 bytes, but Windows PowerShell's
+# Clipboard.GetText reads them in the system's ANSI code page, which garbles
+# every name outside ASCII and, on Chinese, Japanese or Korean Windows, loses
+# characters. So the bytes are read directly and decoded as UTF-8.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class WishTrackerClipboard {
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr handle);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr handle);
+  [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr handle);
+  public static string Html() {
+    uint format = RegisterClipboardFormat("HTML Format");
+    if (format == 0 || !OpenClipboard(IntPtr.Zero)) return null;
+    try {
+      IntPtr handle = GetClipboardData(format);
+      if (handle == IntPtr.Zero) return null;
+      IntPtr data = GlobalLock(handle);
+      if (data == IntPtr.Zero) return null;
+      try {
+        int size = (int)GlobalSize(handle);
+        byte[] bytes = new byte[size];
+        Marshal.Copy(data, bytes, 0, size);
+        int end = Array.IndexOf(bytes, (byte)0);
+        return Encoding.UTF8.GetString(bytes, 0, end < 0 ? size : end);
+      } finally { GlobalUnlock(handle); }
+    } finally { CloseClipboard(); }
+  }
+}
+'@
 # The clipboard answers only on a single-threaded apartment, which Windows
 # PowerShell uses; PowerShell 7 does not.
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -203,7 +238,7 @@ while ($true) {
   if (-not $canAsk -and $types.Count -and -not (Get-Missing).Count) { break }
   Start-Sleep -Milliseconds 250
   $html = ''
-  try { $html = [Windows.Forms.Clipboard]::GetText([Windows.Forms.TextDataFormat]::Html) } catch { continue }
+  try { $html = [WishTrackerClipboard]::Html() } catch { continue }
   if (-not $html -or $html -eq $last) { continue }
   $last = $html
   $read = Read-Page $html
@@ -212,12 +247,13 @@ while ($true) {
     Write-Host "  $($read.invalid)" -ForegroundColor Yellow
     continue
   }
-  if ($read.lang -ne 'c_en') {
-    Write-Host "  The records are not in English. Set the game language to English, open the records again and start over." -ForegroundColor Yellow
-    continue
-  }
   if ($first -and $read.host -ne $first.host) {
     Stop-Export 'These records come from another server than the first page. Please start again.'
+  }
+  # Types and names are written in the page language, so one export keeps
+  # to one language.
+  if ($first -and $read.lang -ne $first.lang) {
+    Stop-Export 'These records are in another language than the first page. Please start again.'
   }
   $first = $read
   if (-not $read.rows.Count) {
@@ -255,6 +291,7 @@ $export = [ordered]@{
   format     = 'wishtracker-silverpalace-revelation'
   version    = 1
   exportedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+  lang       = $first.lang.Substring(2)
   region     = $(if ($link -and $link.region) { $link.region } elseif ($region.Success) { $region.Groups[1].Value } else { '' })
   timeOffset = $(if ($link) { $link.offset } else { $null })
   uid        = $(if ($link) { $link.uid } else { '' })
