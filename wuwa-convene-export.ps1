@@ -180,7 +180,7 @@ $types = [ordered]@{
   '8'  = 'New Voyage Resonator'
   '9'  = 'New Voyage Weapon'
   '10' = 'Collab Resonator'
-  '11' = 'Type 11'
+  '11' = 'Collab Weapon'
   '12' = 'Reverb Resonator'
   '13' = 'Reverb Weapon'
 }
